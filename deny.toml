@@ -1,0 +1,37 @@
+# Checked in CI by cargo-deny.
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BlueOak-1.0.0",
+    "GPL-3.0-or-later",
+    "ISC",
+    "MIT",
+    "MPL-2.0",
+    "Unicode-3.0",
+]
+
+[advisories]
+# Only for direct dependencies: the Tuta SDK pins several unmaintained but not
+# vulnerable crates.
+unmaintained = "workspace"
+# All three come from the pinned Tuta SDK and can only be fixed there. Re-check the
+# reasons whenever the pin moves.
+ignore = [
+    { id = "RUSTSEC-2023-0071", reason = "rsa timing side channel; RSA is used locally only, never as a network oracle" },
+    { id = "RUSTSEC-2026-0585", reason = "pqcrypto-mlkem skips key checks; TutaCrypt also mixes in X25519" },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 bug; that backend needs a nightly compiler" },
+]
+
+[bans]
+multiple-versions = "allow"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = [
+    "https://github.com/tutao/tutanota",
+    "https://github.com/mozilla/uniffi-rs",
+]

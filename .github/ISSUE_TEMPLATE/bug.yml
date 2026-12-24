@@ -1,0 +1,16 @@
+name: Bug report
+description: Something does not work
+body:
+  - type: markdown
+    attributes:
+      value: Do not include mail content, addresses, passwords or session data. Report vulnerabilities privately, see SECURITY.md.
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: Version, operating system and MCP client
+    validations:
+      required: true

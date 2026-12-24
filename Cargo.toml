@@ -1,0 +1,75 @@
+[package]
+name = "tutamcp"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "A local, security-first MCP server for Tuta Mail"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/SunnyCapt/tuta.mcp"
+readme = "README.md"
+keywords = ["mcp", "tuta", "email", "e2ee"]
+categories = ["command-line-utilities", "email"]
+# The Tuta SDK is a git dependency, so this crate cannot go to crates.io.
+publish = false
+
+[dependencies]
+anyhow = "1"
+async-trait = "0.1"
+base64 = "0.22"
+clap = { version = "4", features = ["derive"] }
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
+getrandom = "0.4"
+html2text = "0.16"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+jiff = "0.2"
+keyring = { version = "4.2", features = ["v1"] }
+# The version the Tuta SDK takes its random numbers from.
+rand_core = { version = "0.6", features = ["getrandom"] }
+rmcp = { version = "3.17", features = ["server", "macros", "transport-io", "transport-streamable-http-server", "elicitation", "schemars"] }
+rpassword = "7"
+schemars = "1"
+secrecy = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+subtle = "2"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tracing = "0.1"
+# `tracing-log` stays off on purpose: it would forward the Tuta SDK's own log
+# records, which are not guaranteed to be free of mail data.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt"] }
+zeroize = { version = "1", features = ["serde"] }
+
+# Tuta's own SDK, unmodified. Pinned to the commit of tag tutanota-release-377.261215.0:
+# tags can be moved, commits cannot. Keep both equal.
+[dependencies.tuta-sdk]
+git = "https://github.com/tutao/tutanota"
+rev = "063b6b1c44ffa0579b7c243c07c5999874735054"
+features = ["net"]
+
+[dependencies.crypto-primitives]
+git = "https://github.com/tutao/tutanota"
+rev = "063b6b1c44ffa0579b7c243c07c5999874735054"
+
+[dev-dependencies]
+rmcp = { version = "3.17", features = ["client", "transport-async-rw"] }
+tokio = { version = "1", features = ["test-util"] }
+url = "2"
+
+[lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+# `assert!(x.is_empty())` reads better than comparing with a typed empty array.
+assert_is_empty = "allow"
+# Fires inside the code that `rmcp`'s macros generate.
+unused_async_trait_impl = "allow"
+
+[profile.release]
+lto = "thin"
+strip = true

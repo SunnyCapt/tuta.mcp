@@ -1,0 +1,57 @@
+# Start it with `run`, not `up`: it asks for your password in the terminal. See
+# "In Docker" in README.md.
+#
+#   docker compose run --rm --build --service-ports --use-aliases tutamcp
+
+name: tutamcp
+
+services:
+  tutamcp:
+    build: .
+    image: tutamcp
+    entrypoint:
+      - tutamcp
+      - serve
+      - --in-container
+      - --in-memory
+      - --http
+      - 0.0.0.0:${TUTAMCP_PORT:-8765}
+      - --audit-log
+      - /logs/audit.jsonl
+      # Nobody has to watch the terminal. Without this line, the server asks there.
+      - --trash-without-asking
+      # Keeps sign-in codes and password links from the assistant.
+      - --hide-codes
+    ports:
+      # Only this computer can connect. Do not remove the address: the connection
+      # is not encrypted.
+      - "127.0.0.1:${TUTAMCP_PORT:-8765}:${TUTAMCP_PORT:-8765}"
+    networks: [tutamcp]
+    volumes:
+      # A volume and not a folder of this computer, so that the assistant does not get
+      # it along with a project folder.
+      - logs:/logs
+    stdin_open: true
+    tty: true
+    # Passes on Ctrl+C before the server handles it itself.
+    init: true
+    # Time to close the session at Tuta.
+    stop_grace_period: 15s
+    # The terminal shows the token and mail, which must not end up in Docker's logs.
+    logging:
+      driver: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 200
+    ulimits:
+      core: 0
+
+networks:
+  # Other projects can join it, to reach the server as http://tutamcp:8765/mcp.
+  tutamcp:
+    name: tutamcp
+
+volumes:
+  logs:
+    name: tutamcp-logs
