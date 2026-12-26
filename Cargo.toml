@@ -23,7 +23,7 @@ html2text = "0.16"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-jiff = "0.2"
+jiff = "1.1"
 keyring = { version = "4.2", features = ["v1"] }
 # The version the Tuta SDK takes its random numbers from.
 rand_core = { version = "0.6", features = ["getrandom"] }
