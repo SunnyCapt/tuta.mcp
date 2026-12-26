@@ -11,6 +11,10 @@ updates:
       # Handles the password: reviewed and moved by hand.
       - dependency-name: tuta-sdk
       - dependency-name: crypto-primitives
+      # The SDK's `BASE64_EXT` works only with the SDK's own base64, 0.22. Move
+      # together with the tuta-sdk pin.
+      - dependency-name: base64
+        versions: [">= 0.23"]
   - package-ecosystem: docker
     directory: /
     schedule:
