@@ -19,6 +19,15 @@ const PASSWORD: &[&str] = &[
     "hasło",
     // Russian and Ukrainian.
     "\u{43f}\u{430}\u{440}\u{43e}\u{43b}",
+    // Chinese, Japanese and Korean.
+    "\u{5bc6}\u{7801}",
+    "\u{5bc6}\u{78bc}",
+    "\u{30d1}\u{30b9}\u{30ef}\u{30fc}\u{30c9}",
+    "\u{be44}\u{bbc0}\u{bc88}\u{d638}",
+    "\u{c554}\u{d638}",
+    // Arabic.
+    "\u{643}\u{644}\u{645}\u{629} \u{627}\u{644}\u{645}\u{631}\u{648}\u{631}",
+    "\u{643}\u{644}\u{645}\u{629} \u{627}\u{644}\u{633}\u{631}",
 ];
 /// What is done to a password that is lost.
 const RESET: &[&str] = &[
@@ -59,6 +68,18 @@ const RESET: &[&str] = &[
     "\u{441}\u{43a}\u{438}\u{434}",
     "\u{432}\u{456}\u{434}\u{43d}\u{43e}\u{432}",
     "\u{437}\u{43c}\u{456}\u{43d}",
+    // Chinese, Japanese and Korean.
+    "\u{91cd}\u{7f6e}",
+    "\u{627e}\u{56de}",
+    "\u{5fd8}\u{8bb0}",
+    "\u{30ea}\u{30bb}\u{30c3}\u{30c8}",
+    "\u{518d}\u{8a2d}\u{5b9a}",
+    "\u{c7ac}\u{c124}\u{c815}",
+    "\u{cd08}\u{ae30}\u{d654}",
+    // Arabic.
+    "\u{625}\u{639}\u{627}\u{62f}\u{629}",
+    "\u{627}\u{633}\u{62a}\u{639}\u{627}\u{62f}\u{629}",
+    "\u{62a}\u{639}\u{64a}\u{64a}\u{646}",
 ];
 /// Words for a code.
 const CODE: &[&str] = &[
@@ -70,6 +91,14 @@ const CODE: &[&str] = &[
     "kod:",
     // Russian and Ukrainian.
     "\u{43a}\u{43e}\u{434}",
+    // Chinese, Japanese and Korean.
+    "\u{9a8c}\u{8bc1}\u{7801}",
+    "\u{9a57}\u{8b49}\u{78bc}",
+    "\u{30b3}\u{30fc}\u{30c9}",
+    "\u{cf54}\u{b4dc}",
+    "\u{c778}\u{c99d}\u{bc88}\u{d638}",
+    // Arabic.
+    "\u{631}\u{645}\u{632}",
 ];
 /// What a code can be for.
 const ACCESS: &[&str] = &[
@@ -112,6 +141,22 @@ const ACCESS: &[&str] = &[
     "\u{43f}\u{456}\u{434}\u{442}\u{432}\u{435}\u{440}",
     "\u{432}\u{445}\u{456}\u{434}",
     "\u{440}\u{435}\u{437}\u{435}\u{440}\u{432}\u{43d}",
+    // Chinese, Japanese and Korean.
+    "\u{9a8c}\u{8bc1}",
+    "\u{767b}\u{5f55}",
+    "\u{767b}\u{5165}",
+    "\u{5b89}\u{5168}",
+    "\u{8a8d}\u{8a3c}",
+    "\u{30ed}\u{30b0}\u{30a4}\u{30f3}",
+    "\u{78ba}\u{8a8d}",
+    "\u{c778}\u{c99d}",
+    "\u{b85c}\u{adf8}\u{c778}",
+    // Arabic.
+    "\u{62a}\u{62d}\u{642}\u{642}",
+    "\u{627}\u{644}\u{62a}\u{62d}\u{642}\u{642}",
+    "\u{62a}\u{633}\u{62c}\u{64a}\u{644}",
+    "\u{627}\u{644}\u{62f}\u{62e}\u{648}\u{644}",
+    "\u{62f}\u{62e}\u{648}\u{644}",
 ];
 /// What a link can ask for.
 const CONFIRM: &[&str] = &[
@@ -208,7 +253,9 @@ pub(super) fn gives_access(subject: &str, words: &str) -> bool {
 pub(super) fn has_code(text: &str) -> bool {
     /// In words: between "code" and the code itself.
     const REACH: usize = 14;
-    let text = searchable(text);
+    // Fold non-ASCII decimal digits (Arabic-Indic and fullwidth) to ASCII, so a
+    // code written in local digits is still recognised.
+    let text: String = searchable(text).chars().map(fold_digit).collect();
     let words: Vec<&str> = text
         .split(' ')
         .map(|word| word.trim_matches(|c: char| !c.is_alphanumeric()))
@@ -235,6 +282,19 @@ pub(super) fn has_code(text: &str) -> bool {
         }
     }
     false
+}
+
+/// A decimal digit folded to ASCII `0`-`9`: Arabic-Indic, Extended Arabic-Indic
+/// and fullwidth digits become their ASCII form; every other character is left as
+/// is.
+fn fold_digit(c: char) -> char {
+    let base: u32 = match c {
+        '\u{660}'..='\u{669}' => 0x660,
+        '\u{6F0}'..='\u{6F9}' => 0x6F0,
+        '\u{FF10}'..='\u{FF19}' => 0xFF10,
+        _ => return c,
+    };
+    char::from_digit(c as u32 - base, 10).unwrap_or(c)
 }
 
 fn is_code(word: &str) -> bool {
@@ -342,6 +402,33 @@ mod tests {
                 "Hello",
                 "Continue https://a.example/reset?token=9f8e7d6c5b4a39281706",
             ),
+            // Chinese "verification code" subject, "your login code is 902137".
+            (
+                "\u{9a8c}\u{8bc1}\u{7801}",
+                "\u{60a8}\u{7684}\u{767b}\u{5f55}\u{9a8c}\u{8bc1}\u{7801}\u{662f} 902137",
+            ),
+            // Japanese "authentication code", "the login code is 123456".
+            (
+                "\u{8a8d}\u{8a3c}\u{30b3}\u{30fc}\u{30c9}",
+                "\u{30ed}\u{30b0}\u{30a4}\u{30f3}\u{30b3}\u{30fc}\u{30c9}\u{306f} 123456 \u{3067}\u{3059}",
+            ),
+            // Korean "authentication number", "login auth number is 123456".
+            (
+                "\u{c778}\u{c99d}\u{bc88}\u{d638}",
+                "\u{b85c}\u{adf8}\u{c778} \u{c778}\u{c99d}\u{bc88}\u{d638}\u{b294} 123456",
+            ),
+            // Arabic "verification code", "your login code is 902137".
+            (
+                "\u{631}\u{645}\u{632} \u{627}\u{644}\u{62a}\u{62d}\u{642}\u{642}",
+                "\u{631}\u{645}\u{632} \u{62a}\u{633}\u{62c}\u{64a}\u{644} \u{627}\u{644}\u{62f}\u{62e}\u{648}\u{644} \u{647}\u{648} 902137",
+            ),
+            // Arabic code written in Arabic-Indic digits: "code: ٩٠٢١٣٧".
+            (
+                "\u{631}\u{645}\u{632}",
+                "\u{631}\u{645}\u{632}: \u{669}\u{660}\u{662}\u{661}\u{663}\u{667}",
+            ),
+            // Chinese "reset your password".
+            ("\u{5bc6}\u{7801}\u{91cd}\u{7f6e}", ""),
         ] {
             assert!(gives_access(subject, words), "{subject}: {words}");
         }
@@ -365,6 +452,12 @@ mod tests {
                 "Read more https://n.example/u/9f8e7d6c5b4a39281706 or unsubscribe",
             ),
             ("Meeting", "Can you confirm the date?"),
+            // Chinese "your order 1234567 has shipped", "phone 13800138000": an
+            // order and a phone number, no code word, must not be flagged.
+            (
+                "\u{60a8}\u{7684}\u{8ba2}\u{5355} 1234567 \u{5df2}\u{53d1}\u{8d27}",
+                "\u{7535}\u{8bdd} 13800138000",
+            ),
         ] {
             assert!(!gives_access(subject, words), "{subject}: {words}");
         }
