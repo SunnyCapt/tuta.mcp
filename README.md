@@ -66,7 +66,8 @@ docker compose run --rm --build --service-ports --use-aliases tutamcp   # the sa
 ```
 
 In 2, keep that terminal open: the server asks there before it moves mail to Trash. In 3,
-it does so without asking. Connect the assistant from another terminal:
+it does so without asking, and you can leave it running in the background: copy the token,
+then press Ctrl+P, Ctrl+Q ([more](#in-docker)). Connect the assistant from another terminal:
 
 ```sh
 # In a container. On the computer itself, use 127.0.0.1 instead of host.docker.internal.
@@ -206,6 +207,21 @@ networks:
 The port is published on `127.0.0.1` only, so other computers cannot connect. Set
 `TUTAMCP_PORT` for another port. Stop the server with Ctrl+C. If you closed the terminal
 instead, run `docker compose down --remove-orphans`, which also closes the session.
+
+To leave the server running in the background, sign in, copy the token, and press Ctrl+P,
+then Ctrl+Q. You can then close the terminal. Docker keeps no log, so the token cannot be
+looked up later.
+
+```sh
+docker ps --filter name=tutamcp        # is it running, and under which name?
+docker attach <name>                   # back to the server's terminal
+docker compose down --remove-orphans   # stop it and close the session
+```
+
+If your terminal uses Ctrl+P itself, as the one in VS Code may, choose other keys in
+`~/.docker/config.json` before you start the server, for example
+`"detachKeys": "ctrl-x,x"` for Ctrl+X, then X. After a restart of Docker or the computer,
+start the server and sign in again.
 
 Every tool call is recorded, as with `--audit-log`, in the volume `tutamcp-logs`, which
 outlives the container. To look at it:
