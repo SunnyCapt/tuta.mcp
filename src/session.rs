@@ -120,14 +120,14 @@ impl SessionStore for MemoryStore {
     }
 }
 
-fn encode(session: &SavedSession) -> Result<Zeroizing<Vec<u8>>> {
+pub(crate) fn encode(session: &SavedSession) -> Result<Zeroizing<Vec<u8>>> {
     serde_json::to_vec(session)
         .map(Zeroizing::new)
         .map_err(|_| Error::CorruptSession)
 }
 
 /// The JSON error is dropped on purpose: it could quote part of the secret.
-fn decode(bytes: &[u8]) -> Result<SavedSession> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<SavedSession> {
     serde_json::from_slice(bytes).map_err(|_| Error::CorruptSession)
 }
 

@@ -2,7 +2,7 @@
 
 use std::{
     fmt::Write as _,
-    io::{BufRead, IsTerminal, Write},
+    io::{BufRead, ErrorKind, IsTerminal, Write},
     net::SocketAddr,
     sync::Arc,
     time::Duration,
@@ -11,11 +11,15 @@ use std::{
 use anyhow::{Context, anyhow, bail};
 use rmcp::{ServiceExt, transport::stdio};
 use secrecy::SecretString;
-use tokio::net::TcpListener;
+use tokio::{
+    io::{AsyncRead, AsyncWrite},
+    net::TcpListener,
+};
 use zeroize::Zeroizing;
 
 use crate::{
     cli::{Cli, Command, ServeOptions},
+    handover,
     mail::TutaMailbox,
     server::{AuditLog, MailServer, Terminal, http},
     session::{MemoryStore, SessionStore, SystemStore},
@@ -25,9 +29,15 @@ use crate::{
 
 /// The name Tuta lists this session under in the account settings.
 const CLIENT_NAME: &str = "tutamcp";
+const NOT_CLOSED: &str =
+    "\nThe session could not be closed. Close \"tutamcp\" in Tuta's settings, under Login.";
 const TOTP_ATTEMPTS: usize = 3;
 /// How long stopping the server may take to close the session.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long each step of handing over a session may take. No step waits for the user.
+const HANDOVER_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long `sign-in` waits for a server that was only just started.
+const START_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Run the parsed command.
 ///
@@ -39,6 +49,7 @@ pub async fn run(cli: Cli) -> anyhow::Result<()> {
         Command::Logout { local: true } => forget(&SystemStore),
         Command::Logout { local: false } => logout(&client()?, &SystemStore).await,
         Command::Status => status(&client()?, &SystemStore).await,
+        Command::SignIn => sign_in(&client()?).await,
         Command::Serve(options) => serve(options).await,
         Command::Token => new_token(),
     }
@@ -96,6 +107,80 @@ async fn login(
     }
     tell(&format!("Signed in as {}.", session.login()));
     Ok(())
+}
+
+/// Sign in and hand the session to the server that waits for it.
+async fn sign_in(client: &Client) -> anyhow::Result<()> {
+    // Checked first, before asking for the password.
+    let started = tokio::time::Instant::now();
+    while let Err(error) = handover::connect() {
+        if error.kind() == ErrorKind::Unsupported {
+            bail!("`tutamcp sign-in` works only on Linux, for a server in a container");
+        }
+        if started.elapsed() >= START_TIMEOUT {
+            bail!(
+                "no server is waiting for a sign-in here; it is signed in already, \
+                 or does not run with --wait-for-sign-in"
+            );
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    let store = MemoryStore::default();
+    login(None, client, &store).await?;
+    let session = store.load()?.context("the session is gone")?;
+    let handing_over = tokio::time::timeout(HANDOVER_TIMEOUT, async {
+        handover::give(&mut handover::connect()?, &session).await
+    });
+    if let Ok(Some(Ok(Ok(answer)))) = until_stopped(handing_over).await {
+        tell(&answer);
+        return Ok(());
+    }
+    if !close(client, &store).await {
+        tell(NOT_CLOSED);
+    }
+    bail!("the server did not take the session; is it still waiting?")
+}
+
+/// Wait until `sign_in` hands over a session, and put it into `store`. `answer` is
+/// shown to the user there.
+async fn wait_for_sign_in(
+    listener: handover::Listener,
+    client: &Client,
+    store: &dyn SessionStore,
+    answer: &str,
+) -> anyhow::Result<()> {
+    loop {
+        let mut stream = listener.accept().await?;
+        if receive_session(&mut stream, client, store, answer).await? {
+            return Ok(());
+        }
+    }
+}
+
+/// Whether a session arrived on `stream` and is now in `store`.
+async fn receive_session(
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    client: &Client,
+    store: &dyn SessionStore,
+    answer: &str,
+) -> anyhow::Result<bool> {
+    // `sign_in` also connects just to see whether anybody waits.
+    let taken = tokio::time::timeout(HANDOVER_TIMEOUT, handover::take(stream)).await;
+    let Ok(Ok(session)) = taken else {
+        return Ok(false);
+    };
+    // Before the confirmation, so that the session is closed if the server is stopped.
+    store.save(&session)?;
+    let confirmed = tokio::time::timeout(HANDOVER_TIMEOUT, handover::confirm(stream, answer)).await;
+    if matches!(confirmed, Ok(Ok(()))) {
+        return Ok(true);
+    }
+    // Nobody has seen the token.
+    if !close(client, store).await {
+        tell(NOT_CLOSED);
+    }
+    Ok(false)
 }
 
 /// Unlike `eprintln!`, this does not panic when the terminal is gone.
@@ -180,7 +265,7 @@ async fn serve(options: ServeOptions) -> anyhow::Result<()> {
     };
 
     if !std::io::stdin().is_terminal() {
-        if options.in_memory {
+        if options.in_memory && !options.wait_for_sign_in {
             bail!("--in-memory asks for your password in the terminal, and this is none");
         }
         if options.needs_approval() {
@@ -212,16 +297,32 @@ async fn serve(options: ServeOptions) -> anyhow::Result<()> {
     };
     let mut server = build(Arc::clone(&store))?;
     let client = client()?;
-    if options.in_memory {
-        // Last, so that nothing after it can fail and leave the session open.
-        login(None, &client, &*store).await?;
-    }
     if options.needs_approval() {
         server = server.with_approver(Arc::new(Terminal::new()));
     }
     // A stored token was shown when it was made, and is not repeated.
     let new_token = options.in_memory.then_some(&token);
-    tell(&how_to_connect(address, &options, new_token));
+    let instructions = Zeroizing::new(how_to_connect(address, &options, new_token));
+    // Signing in comes last, so that nothing after it can fail and leave the session open.
+    if options.wait_for_sign_in {
+        let listener = handover::Listener::new().context("cannot wait for a sign-in here")?;
+        tell("Waiting for `tutamcp sign-in` in this container.");
+        let waiting = wait_for_sign_in(listener, &client, &*store, &instructions);
+        let signed_in = until_stopped(waiting).await;
+        if !matches!(signed_in, Ok(Some(Ok(())))) {
+            if !close(&client, &*store).await {
+                tell(NOT_CLOSED);
+            }
+            return signed_in?.unwrap_or(Ok(()));
+        }
+        // The token was shown there, and is not repeated.
+        tell("Signed in. The server is ready.");
+    } else {
+        if options.in_memory {
+            login(None, &client, &*store).await?;
+        }
+        tell(&instructions);
+    }
     let serving = http::serve(listener, server, token);
     if !options.in_memory {
         serving.await;
@@ -231,7 +332,7 @@ async fn serve(options: ServeOptions) -> anyhow::Result<()> {
     let message = if close(&client, &*store).await {
         "\nSigned out."
     } else {
-        "\nThe session could not be closed. Close \"tutamcp\" in Tuta's settings, under Login."
+        NOT_CLOSED
     };
     tell(message);
     stopped?;
@@ -280,6 +381,17 @@ fn how_to_connect(
          claude mcp add --transport http tuta http://host.docker.internal:{port}{path} \
          --header \"Authorization: Bearer {token}\"\n\n"
     );
+    if options.wait_for_sign_in {
+        text.push_str(if options.needs_approval() {
+            "Approval is asked for in the server's own terminal: keep it open with `docker attach`.\n"
+        } else if options.read_only {
+            ""
+        } else {
+            "Mail is moved to Trash without asking you.\n"
+        });
+        text.push_str("The server keeps running. Stopping it closes the session.\n");
+        return text;
+    }
     text.push_str(if options.needs_approval() {
         "Keep this terminal open: approval is asked for here. Stop with Ctrl+C.\n"
     } else if !options.read_only {
@@ -346,7 +458,12 @@ fn prompt(label: &str) -> anyhow::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::testing::{offline_client, saved_session};
+    use tokio::io::AsyncWriteExt;
+
+    use crate::session::{
+        encode,
+        testing::{offline_client, saved_session},
+    };
 
     fn signed_in() -> MemoryStore {
         let store = MemoryStore::default();
@@ -402,6 +519,57 @@ mod tests {
         assert!(!close(&offline_client(), &store).await);
         assert!(!is_signed_in(&store));
         assert!(close(&offline_client(), &store).await, "nothing to close");
+    }
+
+    #[tokio::test]
+    async fn a_waiting_server_takes_the_session_that_is_handed_over() {
+        let (mut ours, mut theirs) = tokio::io::duplex(1024);
+        let (client, store) = (offline_client(), MemoryStore::default());
+        let session = saved_session("ada@tuta.com");
+        let (answer, received) = tokio::join!(
+            handover::give(&mut ours, &session),
+            receive_session(&mut theirs, &client, &store, "the token"),
+        );
+        assert_eq!(answer.expect("answer").as_str(), "the token");
+        assert!(received.expect("received"));
+        assert!(is_signed_in(&store));
+    }
+
+    #[tokio::test]
+    async fn a_connection_without_a_session_changes_nothing() {
+        let (ours, mut theirs) = tokio::io::duplex(1024);
+        drop(ours);
+        let (client, store) = (offline_client(), MemoryStore::default());
+        let received = receive_session(&mut theirs, &client, &store, "the token").await;
+        assert!(!received.expect("goes on"));
+        assert!(!is_signed_in(&store));
+    }
+
+    #[tokio::test]
+    async fn a_session_whose_token_nobody_saw_is_given_up() {
+        let (mut ours, mut theirs) = tokio::io::duplex(1024);
+        let (client, store) = (offline_client(), MemoryStore::default());
+        let session = encode(&saved_session("ada@tuta.com")).expect("encodes");
+        let length = u32::try_from(session.len()).expect("short");
+        ours.write_u32(length).await.expect("sent");
+        ours.write_all(&session).await.expect("sent");
+        drop(ours);
+        let received = receive_session(&mut theirs, &client, &store, "the token").await;
+        assert!(!received.expect("goes on"));
+        assert!(!is_signed_in(&store));
+    }
+
+    #[test]
+    fn a_server_in_the_background_does_not_speak_of_ctrl_c() {
+        let address = "0.0.0.0:8765".parse().expect("address");
+        let options = ServeOptions {
+            in_container: true,
+            wait_for_sign_in: true,
+            ..ServeOptions::default()
+        };
+        let text = how_to_connect(address, &options, None);
+        assert!(!text.contains("Ctrl+C"));
+        assert!(text.contains("docker attach"));
     }
 
     #[cfg(unix)]

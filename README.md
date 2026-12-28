@@ -62,12 +62,13 @@ tutamcp serve --http --in-memory --hide-codes   # asks you to sign in, then prin
 **3. Server in Docker, over HTTP.** Needs only Docker.
 
 ```sh
-docker compose run --rm --build --service-ports --use-aliases tutamcp   # the same
+docker compose up --detach --build
+docker compose exec tutamcp tutamcp sign-in   # asks you to sign in, then prints the token
 ```
 
 In 2, keep that terminal open: the server asks there before it moves mail to Trash. In 3,
-it does so without asking, and you can leave it running in the background: copy the token,
-then press Ctrl+P, Ctrl+Q ([more](#in-docker)). Connect the assistant from another terminal:
+it does so without asking, and runs in the background until `docker compose down`
+([more](#in-docker)). Connect the assistant:
 
 ```sh
 # In a container. On the computer itself, use 127.0.0.1 instead of host.docker.internal.
@@ -118,6 +119,7 @@ For clients configured with JSON:
 | `tutamcp logout` | Close the session on the server and forget it |
 | `tutamcp serve` | Run the MCP server |
 | `tutamcp token` | Print a new token for `serve --http` |
+| `tutamcp sign-in` | Sign in for a server that waits in the same container |
 
 ### Options of `serve`
 
@@ -142,6 +144,8 @@ For clients configured with JSON:
   another local address. See below. Stdin and stdout then no longer speak MCP: the
   terminal is where you approve actions.
 - `--in-memory`, with `--http`, keeps the session in memory only. See below.
+- `--wait-for-sign-in`, with `--in-memory`, waits for `tutamcp sign-in` instead of asking in
+  this terminal. Only on Linux; the Docker setup uses it.
 
 ### An assistant in a container
 
@@ -174,18 +178,21 @@ after every start.
 
 ### In Docker
 
-The server can run in a container itself. You need no Rust then, only a checkout of this
-repository:
+The server can run in a container itself, in the background. You need no Rust then, only a
+checkout of this repository:
 
 ```sh
-docker compose run --rm --build --service-ports --use-aliases tutamcp
+docker compose up --detach --build
+docker compose exec tutamcp tutamcp sign-in   # asks for your password and code
 ```
 
-Use `run` as shown and not `up`, which cannot ask for your password. Options of `serve`
-go at the end, for example `--read-only`. The server always works as with
-`--in-memory`, `--hide-codes` and `--trash-without-asking`: mail is moved to Trash without
-your approval. To be asked in the terminal instead, or to show the assistant all mail,
-remove the option from `compose.yaml`. Once you have signed in, it prints the token and these addresses:
+The second command hands the session to the waiting server, inside the container, and
+ends. Neither the session nor the token is written to a file or to Docker's logs. The
+server works as with `--in-memory`, `--hide-codes` and `--trash-without-asking`: mail is
+moved to Trash without your approval. For other options of `serve`, such as `--read-only`,
+edit `compose.yaml`.
+
+`sign-in` prints the token, which cannot be looked up later, and these addresses:
 
 | Client | Address |
 | --- | --- |
@@ -205,23 +212,20 @@ networks:
 ```
 
 The port is published on `127.0.0.1` only, so other computers cannot connect. Set
-`TUTAMCP_PORT` for another port. Stop the server with Ctrl+C. If you closed the terminal
-instead, run `docker compose down --remove-orphans`, which also closes the session.
-
-To leave the server running in the background, sign in, copy the token, and press Ctrl+P,
-then Ctrl+Q. You can then close the terminal. Docker keeps no log, so the token cannot be
-looked up later.
+`TUTAMCP_PORT` for another port.
 
 ```sh
-docker ps --filter name=tutamcp        # is it running, and under which name?
-docker attach <name>                   # back to the server's terminal
-docker compose down --remove-orphans   # stop it and close the session
+docker compose ps     # is it running?
+docker compose down   # stop it and close the session
 ```
 
-If your terminal uses Ctrl+P itself, as the one in VS Code may, choose other keys in
-`~/.docker/config.json` before you start the server, for example
-`"detachKeys": "ctrl-x,x"` for Ctrl+X, then X. After a restart of Docker or the computer,
-start the server and sign in again.
+After a restart of the server, of Docker or of the computer, run both commands from above
+again and give the client the new token.
+
+To be asked before mail is moved to Trash, remove `--trash-without-asking` from
+`compose.yaml`. The question appears in the server's own terminal, so keep that open with
+`docker compose attach tutamcp`. Leave it with Ctrl+P, then Ctrl+Q, or choose other keys, for
+example `--detach-keys ctrl-x,x`. Ctrl+C there stops the server.
 
 Every tool call is recorded, as with `--audit-log`, in the volume `tutamcp-logs`, which
 outlives the container. To look at it:

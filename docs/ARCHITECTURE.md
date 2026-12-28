@@ -10,7 +10,8 @@ MCP client ──stdio or HTTP──> server ──> mail::Mailbox ──> mail:
 | Module | Responsibility |
 | --- | --- |
 | `cli` | The command line, declared with `clap` |
-| `commands` | `login`, `logout`, `status`, `serve`, `token` |
+| `commands` | `login`, `logout`, `status`, `serve`, `sign-in`, `token` |
+| `handover` | Bringing a session from `sign-in` to a waiting server |
 | `session` | The `SessionStore` trait and the system credential store |
 | `mail` | The `Mailbox` trait, its data types and reply logic |
 | `mail::tuta` | `Mailbox` for Tuta: listing, search and what the user gets to see |
@@ -88,7 +89,15 @@ are lost, until it is closed in the settings.
 listen on more than loopback, and publishes the port on the computer's `127.0.0.1` only.
 Containers in its network can connect too, but need the token like everyone else. The
 container has no shell, no privileges, a read-only file system and no Docker log, since
-its terminal shows the token and mail.
+its terminal can show mail.
+
+There the server runs in the background and waits for `tutamcp sign-in`, a second process
+in the same container. That one asks for the password and the code, signs in, and passes
+only the session on, through an abstract Unix socket: it is no file, and is visible only
+within the container's network namespace. Both sides check that the other runs as the same
+user. The server takes one session, closes the socket and never gives the session out.
+`sign-in` shows the token in its own terminal, which Docker does not log. If the handover
+fails halfway, the session is closed.
 
 **Malicious mail.** A message can carry instructions aimed at the model. The server
 tells the model to treat mail as data, but that is only a request. The real limits

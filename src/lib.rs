@@ -8,11 +8,13 @@
 //! - [`server`] exposes a mailbox as MCP tools and asks a human before
 //!   anything is moved to Trash.
 //! - [`token`] is what clients of the HTTP server have to present.
+//! - `handover` brings a session from `tutamcp sign-in` to a waiting server.
 //! - [`cli`] and [`commands`] are the command line around them.
 
 pub mod cli;
 pub mod commands;
 pub mod error;
+mod handover;
 pub mod mail;
 pub mod server;
 pub mod session;

@@ -22,5 +22,7 @@ versions follow [Semantic Versioning](https://semver.org).
 - `serve --http` for assistants in containers, with a token and approval in the
   server's terminal.
 - `--in-memory` to store neither the session nor the token.
+- `sign-in` and `serve --wait-for-sign-in`, so that the server in Docker runs in the
+  background.
 - A Dockerfile and `compose.yaml`, which moves mail to Trash without asking.
 - User approval before trashing, unless `--trash-without-asking` is given, and a `--read-only` mode.

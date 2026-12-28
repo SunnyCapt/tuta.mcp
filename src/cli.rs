@@ -29,6 +29,9 @@ pub enum Command {
     },
     /// Check whether the stored session still works
     Status,
+    /// Sign in for a server in this container that was started with
+    /// `serve --wait-for-sign-in`, and print the token for its clients
+    SignIn,
     /// Run the MCP server, on stdin and stdout unless `--http` is given
     Serve(ServeOptions),
     /// Print a new token for `serve --http`; the previous one stops working
@@ -74,6 +77,11 @@ pub struct ServeOptions {
     /// server stops, and the token for clients is new each time
     #[arg(long, requires = "http")]
     pub in_memory: bool,
+
+    /// Do not sign in here, but wait for `tutamcp sign-in` in the same container, so
+    /// that the server can run in the background. Only on Linux
+    #[arg(long, requires = "in_memory")]
+    pub wait_for_sign_in: bool,
 
     /// Accept any address for `--http`. Only for use in a container whose port is
     /// published on 127.0.0.1, because the connection is not encrypted
@@ -145,6 +153,14 @@ mod tests {
     fn signing_in_at_start_needs_a_terminal_and_so_http() {
         assert!(Cli::try_parse_from(["tutamcp", "serve", "--in-memory"]).is_err());
         assert!(Cli::try_parse_from(["tutamcp", "serve", "--in-memory", "--http"]).is_ok());
+    }
+
+    #[test]
+    fn only_a_session_in_memory_can_be_waited_for() {
+        let mut arguments = vec!["tutamcp", "serve", "--http", "--wait-for-sign-in"];
+        assert!(Cli::try_parse_from(&arguments).is_err());
+        arguments.push("--in-memory");
+        assert!(Cli::try_parse_from(&arguments).is_ok());
     }
 
     #[test]
